@@ -5,7 +5,7 @@
  * Visual language inspired by the Home Flow Card (https://github.com/flixlix/flixlix-cards, MIT).
  * Icons: Material Design Icons (https://pictogrammers.com, Apache 2.0).
  */
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const TAG = "isometric-heatpump-card";
 
 /* ------------------------------------------------------------------ entities */
@@ -41,7 +41,7 @@ const TEXT = {
     unit: "Heat pump", outdoor: "outdoor", room: "Room", flow: "Flow", return: "Return", buffer: "Buffer tank",
     heating: "Heating circuit", dhw: "Hot water", missing: "Entity not found",
     form: {
-      title: "Title", buffer: "Buffer tank connection", animate: "Animate the flow", entities: "Entities",
+      title: "Title", buffer: "Buffer tank connection", animate: "Animate the flow", low_power: "Fewer frames per second (older tablets)", entities: "Entities",
       series: "In series, in the heating return", parallel: "In parallel, as a separator",
       power: "Electrical power", status: "Operating status", outdoor: "Outdoor temperature",
       flow: "Flow temperature", return: "Return temperature", buffer_target: "Buffer / return target",
@@ -56,7 +56,7 @@ const TEXT = {
     unit: "Wärmepumpe", outdoor: "außen", room: "Raum", flow: "Vorlauf", return: "Rücklauf", buffer: "Pufferspeicher",
     heating: "Heizkreis", dhw: "Warmwasser", missing: "Entität nicht gefunden",
     form: {
-      title: "Titel", buffer: "Anbindung des Pufferspeichers", animate: "Durchfluss animieren", entities: "Entitäten",
+      title: "Titel", buffer: "Anbindung des Pufferspeichers", animate: "Durchfluss animieren", low_power: "Weniger Bilder pro Sekunde (ältere Tablets)", entities: "Entitäten",
       series: "In Reihe, im Heizungsrücklauf", parallel: "Parallel, als Trennspeicher",
       power: "Elektrische Leistung", status: "Betriebsstatus", outdoor: "Außentemperatur",
       flow: "Vorlauftemperatur", return: "Rücklauftemperatur", buffer_target: "Sollwert Puffer / Rücklauf",
@@ -103,8 +103,16 @@ const pipe = (points, radius = 3.5) => {
   return `${d}L${s[s.length - 1].map(r2).join(" ")}`;
 };
 
-const face = (fill, ...points) =>
-  `<polygon points="${points.map(pt).join(" ")}" style="fill:${fill.startsWith("url") ? fill : `var(--hp-${fill})`};stroke:${fill.startsWith("url") ? "none" : `var(--hp-${fill})`}" stroke-width="0.4" stroke-linejoin="round"/>`;
+/**
+ * What the scene has drawn so far, in order: outlines that hide what lies behind them, and pipes.
+ * The pulses move in a layer of their own above the scene, so they leave out what is hidden.
+ */
+let drawn = [];
+
+const face = (fill, ...points) => {
+  drawn.push({ outline: points.map(project) });
+  return `<polygon points="${points.map(pt).join(" ")}" style="fill:${fill.startsWith("url") ? fill : `var(--hp-${fill})`};stroke:${fill.startsWith("url") ? "none" : `var(--hp-${fill})`}" stroke-width="0.4" stroke-linejoin="round"/>`;
+};
 
 const box = ([x, y, z], [w, d, h], fills = ["box-top", "box-front", "box-side"]) =>
   face(fills[2], [x + w, y, z], [x + w, y + d, z], [x + w, y + d, z + h], [x + w, y, z + h]) +
@@ -117,6 +125,11 @@ const cylinder = ([x, y, z], radius, height) => {
   const ry = r2(radius * Math.SQRT2 * 0.5 * UNIT);
   const [cx, bottom] = project([x, y, z]).map(r2);
   const top = r2(bottom - height * UNIT);
+  const arc = (y0, from) => Array.from({ length: 13 }, (_, i) => {
+    const a = from + (i / 12) * Math.PI;
+    return [cx + Math.cos(a) * rx, y0 + Math.sin(a) * ry];
+  });
+  drawn.push({ outline: [...arc(bottom, 0), ...arc(top, Math.PI)] });
   return `<path d="M${cx - rx} ${top}V${bottom}A${rx} ${ry} 0 0 0 ${cx + rx} ${bottom}V${top}Z" fill="url(#hp-tank)"/>
     <ellipse cx="${cx}" cy="${top}" rx="${rx}" ry="${ry}" style="fill:var(--hp-box-top)"/>
     <ellipse cx="${cx}" cy="${top}" rx="${r2(rx * 0.86)}" ry="${r2(ry * 0.86)}" style="fill:none;stroke:var(--hp-box-side)" stroke-width="0.8"/>`;
@@ -205,8 +218,104 @@ const pipes = (bufferMode) => {
   return list;
 };
 
-const pipeSvg = (name, { on, heat, d }) =>
-  `<g class="pipe ${heat}" data-on="${on}" data-pipe="${name}"><path class="track" d="${d}"/><path class="flow" d="${d}"/><path class="pulse" d="${d}"/></g>`;
+const pipeSvg = (name, { on, heat, d }) => {
+  drawn.push({ on, heat, d });
+  return `<g class="pipe ${heat}" data-on="${on}" data-pipe="${name}"><path class="track" d="${d}"/><path class="flow" d="${d}"/></g>`;
+};
+
+const inside = ([x, y], outline) => {
+  let hit = false;
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i, i += 1) {
+    const [[xi, yi], [xj, yj]] = [outline[i], outline[j]];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit;
+  }
+  return hit;
+};
+
+/** The corners of a path made of M, L and Q, its curves as short lines. */
+const flatten = (d) => {
+  const points = [];
+  for (const [, command, numbers] of d.matchAll(/([MLQ])([^MLQ]*)/g)) {
+    const n = numbers.trim().split(/\s+/).map(Number);
+    if (command !== "Q") {
+      points.push(n);
+      continue;
+    }
+    const [x0, y0] = points[points.length - 1];
+    for (let i = 1; i <= 6; i += 1) {
+      const t = i / 6;
+      const mix = (a, b, c) => (1 - t) ** 2 * a + 2 * t * (1 - t) * b + t * t * c;
+      points.push([mix(x0, n[0], n[2]), mix(y0, n[1], n[3])]);
+    }
+  }
+  return points;
+};
+
+const PULSE = 70; // length of one dash and its gap
+const CAP = 1; // the round end of a pulse, kept clear of the edge that hides it
+
+/** The stretches of a pipe that no outline hides, each with its distance from the pipe's start. */
+const visibleRuns = (d, outlines) => {
+  const points = flatten(d);
+  const near = (p) => outlines.some((o) => inside(p, o));
+  const runs = [];
+  let run;
+  let length = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    const [a, b] = [points[i - 1], points[i]];
+    const size = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const steps = Math.max(1, Math.ceil(size / 0.5));
+    for (let k = i === 1 ? 0 : 1; k <= steps; k += 1) {
+      const t = k / steps;
+      const p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      if (near(p)) {
+        if (run) run.cut = true;
+        run = undefined;
+        continue;
+      }
+      if (!run) runs.push((run = { from: length + size * t, begins: length + size * t > 0, points: [] }));
+      // only the corners and the ends matter, not every step between them
+      if (run.points.length > 1 && !run.corner) run.points.pop();
+      run.points.push(p);
+      run.corner = k === steps;
+    }
+    length += size;
+  }
+  const trim = (list) => {
+    let left = CAP;
+    while (list.length > 1) {
+      const [a, b] = list;
+      const size = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (size > left) {
+        list[0] = toward(a, b, left);
+        return list;
+      }
+      left -= size;
+      list.shift();
+    }
+    return [];
+  };
+  return runs
+    .map(({ from, begins, cut, points: list }) => {
+      let kept = begins ? trim([...list]) : list;
+      if (cut) kept = trim([...kept].reverse()).reverse();
+      return { from: begins ? from + CAP : from, points: kept };
+    })
+    .filter((one) => one.points.length > 1);
+};
+
+/** The moving layer: nothing but the pulses, so that a frame costs no more than drawing them. */
+const pulsesSvg = () =>
+  drawn
+    .map(({ on, heat, d }, i) => {
+      if (!d) return "";
+      const outlines = drawn.slice(i + 1).flatMap(({ outline }) => (outline ? [outline] : []));
+      const paths = visibleRuns(d, outlines)
+        .map(({ from, points }) => `<path class="pulse" style="--from:${r2(from % PULSE)}px" d="M${points.map((p) => p.map(r2).join(" ")).join("L")}"/>`)
+        .join("");
+      return `<g class="pipe ${heat}" data-on="${on}">${paths}</g>`;
+    })
+    .join("");
 
 const gradientStops = (from, to) =>
   `<stop offset="0" style="stop-color:var(--hp-${from})"/><stop offset="1" style="stop-color:var(--hp-${to})"/>`;
@@ -231,15 +340,18 @@ const DEFS = () => {
 const shadow = (points, filter = "hp-soft", opacity = 0.7) =>
   `<polygon points="${points.map(pt).join(" ")}" style="fill:var(--hp-shadow)" filter="url(#${filter})" opacity="${opacity}"/>`;
 
+const FAN_SIZE = 1.75;
+const FAN_AT = [UNIT_BOX.x + UNIT_BOX.w * 0.4, UNIT_BOX.y + UNIT_BOX.d + 0.01, UNIT_BOX.z + UNIT_BOX.h / 2];
+
 const sceneSvg = (bufferMode) => {
+  drawn = [];
   const p = pipes(bufferMode);
   const draw = (...names) => names.filter((n) => p[n]).map((n) => pipeSvg(n, p[n])).join("");
   const { x, y, wall } = ROOM;
   const u = UNIT_BOX;
-  const fanAt = [u.x + u.w * 0.4, u.y + u.d + 0.01, u.z + u.h / 2];
   const grille = Array.from({ length: 32 }, (_, i) => {
     const a = (i / 32) * Math.PI * 2;
-    return [fanAt[0] + Math.cos(a) * 1.02, fanAt[1], fanAt[2] + Math.sin(a) * 1.02];
+    return [FAN_AT[0] + Math.cos(a) * 1.02, FAN_AT[1], FAN_AT[2] + Math.sin(a) * 1.02];
   });
   const slats = Array.from({ length: 6 }, (_, i) => {
     const z = u.z + 0.5 + i * 0.32;
@@ -259,8 +371,7 @@ const sceneSvg = (bufferMode) => {
       ${box([u.x + u.w - 0.6, u.y + 0.2, 0], [0.3, u.d - 0.4, u.z], ["box-side", "foot", "foot"])}
       ${box([u.x, u.y, u.z], [u.w, u.d, u.h])}
       ${face("grille", ...grille)}
-      <g class="icon">${icon(ICONS.fan, fanAt, 1.75, "front", "fan")}</g>
-      <g class="frost">${icon(ICONS.snowflake, fanAt, 1.5)}</g>
+      <g class="frost">${icon(ICONS.snowflake, FAN_AT, 1.5)}</g>
       <path d="${slats}" style="stroke:var(--hp-grille)" stroke-width="1" stroke-linecap="round"/>
     </g>
     ${draw("outSupply", "outReturn")}
@@ -318,6 +429,12 @@ const LABELS = {
   heating: { at: [4.65, 11.6, G], to: 27 },
 };
 const VIEW = { x: -132, y: -112, width: 282, height: 264 };
+const VIEW_BOX = `${VIEW.x} ${VIEW.y} ${VIEW.width} ${VIEW.height}`;
+const percent = (x, y) => `left:${((x - VIEW.x) / VIEW.width) * 100}%;top:${((y - VIEW.y) / VIEW.height) * 100}%`;
+
+/** The fan as an element of its own: the browser can turn it without drawing it again. */
+const fanHtml = () =>
+  `<div class="rotor" style="${percent(...project(FAN_AT))};width:${((FAN_SIZE * UNIT) / VIEW.width) * 100}%"><svg class="fan" viewBox="0 0 24 24"><path d="${ICONS.fan}"/></svg></div>`;
 
 /* --------------------------------------------------------------------- state */
 
@@ -399,6 +516,9 @@ const STYLE = `
   .stage { position: relative; --hp-hot-now: var(--hp-hot); --hp-cold-now: var(--hp-cold); }
   /* defrosting and cooling: the water leaves the heat pump colder than it comes back */
   .stage.reversed { --hp-hot-now: var(--hp-cold); --hp-cold-now: var(--hp-hot); }
+  .layer { position: absolute; inset: 0; pointer-events: none; }
+  .moving { will-change: transform; }
+  .rotor { position: absolute; aspect-ratio: 1; transform: translate(-50%, -50%) matrix(${r2(COS_30)}, 0.5, 0, 1, 0, 0); }
   svg { display: block; width: 100%; height: auto; overflow: visible; }
   .track, .flow, .pulse { fill: none; stroke-linecap: round; stroke-linejoin: round; }
   .track { stroke: var(--hp-track); stroke-width: calc(var(--wire, 1) * 1.1px); }
@@ -408,15 +528,18 @@ const STYLE = `
   .loop { --c: url(#hp-loop); }
   .flow { stroke: var(--c); stroke-width: calc(var(--wire, 1) * 1.5px); opacity: 0; transition: opacity 0.6s ease; }
   .pulse {
-    stroke: var(--c); stroke-width: calc(var(--wire, 1) * 2.1px); stroke-dasharray: 22 48; opacity: 0;
+    stroke: var(--c); stroke-width: calc(var(--wire, 1) * 2.1px); stroke-dasharray: 22 48; stroke-dashoffset: var(--from); opacity: 0;
     transition: opacity 0.6s ease;
   }
   .pipe.on .flow { opacity: 0.45; }
   .pipe.on .pulse { opacity: 1; animation: pulse 3.2s linear infinite; }
   .idle .pipe.on .pulse { stroke-dasharray: 9 61; animation-duration: 6.5s; }
+  /* about 12 frames a second; between them the browser has nothing to draw */
+  .low .pipe.on .pulse { animation-timing-function: steps(38); }
+  .low.idle .pipe.on .pulse { animation-timing-function: steps(52); }
   .still .pulse { display: none; }
   .still .pipe.on .flow { opacity: 1; }
-  @keyframes pulse { to { stroke-dashoffset: -70; } }
+  @keyframes pulse { to { stroke-dashoffset: calc(var(--from) - ${PULSE}px); } }
   .tee { fill: var(--hp-track); transition: fill 0.6s ease; }
   .primary .tee { fill: var(--hp-cold-now); }
   .icon { fill: var(--hp-icon); transition: fill 0.6s ease; }
@@ -427,7 +550,8 @@ const STYLE = `
   .frost { fill: var(--hp-cold); opacity: 0; transition: opacity 0.6s ease; }
   .defrost .frost { opacity: 1; }
   .defrost .fan { opacity: 0; }
-  .fan { animation: spin 1.1s linear infinite paused; }
+  .fan { fill: var(--hp-icon); animation: spin 1.1s linear infinite paused; will-change: transform; }
+  .low .fan { animation-timing-function: steps(13); }
   .spinning .fan { animation-play-state: running; }
   .still .fan { animation: none; }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -535,13 +659,15 @@ class IsometricHeatpumpCard extends HTMLElement {
       .map((name) => {
         const { at, to, left } = LABELS[name];
         const [x, y] = project(at);
-        const style = `left:${((x - VIEW.x) / VIEW.width) * 100}%;top:${((y + to - VIEW.y) / VIEW.height) * 100}%`;
+        const style = percent(x, y + to);
         return `<div class="label ${to > 0 ? "down" : ""} ${left ? "left" : ""}" data-label="${name}" role="button" tabindex="0" style="${style}"><div class="value"></div><div class="status"></div><div class="name"></div></div>`;
       })
       .join("");
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
       <ha-card><div class="content"><div class="stage">
-        <svg viewBox="${VIEW.x} ${VIEW.y} ${VIEW.width} ${VIEW.height}" aria-hidden="true">${sceneSvg(this._config.buffer)}${leaders}</svg>
+        <svg viewBox="${VIEW_BOX}" aria-hidden="true">${sceneSvg(this._config.buffer)}</svg>
+        <div class="layer moving" aria-hidden="true"><svg viewBox="${VIEW_BOX}">${pulsesSvg()}</svg></div>
+        <div class="layer" aria-hidden="true">${fanHtml()}<svg viewBox="${VIEW_BOX}">${leaders}</svg></div>
         <div class="labels">${labels}</div>
       </div></div></ha-card>`;
     if (this._config.title) this.shadowRoot.querySelector("ha-card").header = this._config.title;
@@ -645,6 +771,7 @@ class IsometricHeatpumpCard extends HTMLElement {
     stage.classList.toggle("spinning", flows.fan);
     stage.classList.toggle("idle", !flows.running);
     stage.classList.toggle("still", this._config.animate === false);
+    stage.classList.toggle("low", this._config.low_power === true);
     root.querySelectorAll(".pipe").forEach((el) => el.classList.toggle("on", flows[el.dataset.on]));
     root.querySelectorAll(".rod").forEach((el) => el.classList.toggle("on", this._read(el.dataset.rod)?.state === "on"));
 
@@ -696,6 +823,7 @@ class IsometricHeatpumpCard extends HTMLElement {
         { name: "title", selector: { text: {} } },
         { name: "buffer", selector: { select: { mode: "dropdown", options: ["parallel", "series"].map((value) => ({ value, label: t[value] })) } } },
         { name: "animate", default: true, selector: { boolean: {} } },
+        { name: "low_power", default: false, selector: { boolean: {} } },
         { name: "entities", type: "expandable", icon: "mdi:heat-pump-outline", schema: Object.keys(ENTITIES).map(entity) },
       ],
       computeLabel: (schema) => {

@@ -5,7 +5,7 @@
 <title>Isometric Heat Pump Card – demo</title>
 <!--
   Development page without Home Assistant. Serve the repository (python3 -m http.server) and open /demo/.
-  Parameters: scenario=heating|hot_water|defrost|circulation|idle, buffer=parallel|series, dark, lang=de, width=500, bare
+  Parameters: scenario=heating|hot_water|defrost|circulation|idle, buffer=parallel|series, low, dark, lang=de, width=500, bare
 -->
 <style>
   body { margin: 0; padding: 16px; font-family: Roboto, "Helvetica Neue", Arial, sans-serif; background: #f0f1f3;
@@ -61,7 +61,7 @@
   document.querySelector("nav").innerHTML = Object.keys(scenarios).map((s) => `<a href="?scenario=${s}">${s}</a>`).join(" · ");
   const card = document.createElement("isometric-heatpump-card");
   card.style.width = `${q.get("width") ?? 500}px`;
-  card.setConfig({ buffer: q.get("buffer") ?? "parallel", entities: { power: "sensor.power", heating_flow: "sensor.heating_flow", room: "sensor.room" } });
+  card.setConfig({ buffer: q.get("buffer") ?? "parallel", low_power: q.has("low"), entities: { power: "sensor.power", heating_flow: "sensor.heating_flow", room: "sensor.room" } });
   card.hass = hass;
   card.addEventListener("hass-more-info", (e) => console.log("more-info", e.detail.entityId));
   document.querySelector("main").append(card);

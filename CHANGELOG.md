@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-28
+
+### Added
+
+- `low_power` option for older tablets and wall displays: the animation runs at about 12 frames a second.
+
+### Changed
+
+- The animation needs much less graphics power: pulses and fan now move in layers of their own, so the
+  building and its soft shadows are no longer drawn again for every frame.
+
 ## [0.2.0] - 2026-12-28
 
 ### Changed
