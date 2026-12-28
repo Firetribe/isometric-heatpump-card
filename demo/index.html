@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Isometric Heat Pump Card – demo</title>
+<!--
+  Development page without Home Assistant. Serve the repository (python3 -m http.server) and open /demo/.
+  Parameters: scenario=heating|hot_water|defrost|circulation|idle, buffer=series|parallel, dark, lang=de, width=500, bare
+-->
+<style>
+  body { margin: 0; padding: 16px; font-family: Roboto, "Helvetica Neue", Arial, sans-serif; background: #f0f1f3;
+    --card-background-color: #fff; --primary-text-color: #212121; --secondary-text-color: #727272; --primary-color: #03a9f4; }
+  body.dark { background: #111; color: #e1e1e1; --card-background-color: #1c1c1c; --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; }
+  nav { margin-bottom: 12px; } body.bare nav { display: none; }
+</style>
+<nav></nav>
+<main></main>
+<script type="module">
+  // stands in for Home Assistant's own card element
+  customElements.define("ha-card", class extends HTMLElement {
+    connectedCallback() {
+      this.style.cssText = "display:block;background:var(--card-background-color);border-radius:12px;border:1px solid rgba(128,128,128,.25)";
+    }
+  });
+  import "../dist/isometric-heatpump-card.js";
+  const q = new URLSearchParams(location.search);
+  const scenario = q.get("scenario") ?? "heating";
+  const de = q.get("lang") === "de";
+  // on, in the order: compressor, fan, defrost valve, ZUP, HUP, BUP
+  const scenarios = {
+    heating: ["heating", 1480, 29.5, 24.4, 24.6, 28.9, 43.9, [1, 1, 0, 1, 1, 0]],
+    hot_water: ["hot_water", 1920, 50.4, 46.1, 23.9, 23.6, 41.9, [1, 1, 0, 1, 1, 1]],
+    defrost: ["defrost", 1310, 18.6, 23.9, 24.9, 21.4, 35.2, [1, 0, 1, 1, 1, 0]],
+    circulation: ["no_request", 76, 23.0, 23.5, 24.2, 23.6, 42.9, [0, 0, 0, 0, 1, 0]],
+    idle: ["no_request", 75, 22.1, 22.7, 23.8, 22.7, 42.9, [0, 0, 0, 0, 0, 0]],
+  };
+  const [status, power, flow, ret, buffer, hc, dhw, on] = scenarios[scenario];
+  const words = de
+    ? { heating: "Heizen", hot_water: "Warmwasser", defrost: "Abtauen", no_request: "Keine Anforderung" }
+    : { heating: "Heating", hot_water: "Hot water", defrost: "Defrost", no_request: "No request" };
+  const states = {};
+  const add = (id, state, attributes) => (states[id] = { entity_id: id, state: String(state), attributes });
+  const temp = (id, state, key) => add(id, state, { unit_of_measurement: "°C", Luxtronik_Key: `0000 ${key}` });
+  add("sensor.power", power, { unit_of_measurement: "W", device_class: "power" });
+  add("sensor.status", status, { Luxtronik_Key: "0080 calculations.ID_WEB_WP_BZ_akt" });
+  temp("sensor.outdoor", 2.4, "calculations.ID_WEB_Temperatur_TA");
+  temp("sensor.flow", flow, "calculations.ID_WEB_Temperatur_TVL");
+  temp("sensor.return", ret, "calculations.ID_WEB_Temperatur_TRL");
+  temp("sensor.return_external", buffer, "calculations.ID_WEB_Temperatur_TRL_ext");
+  temp("sensor.return_target", 23.7, "calculations.ID_WEB_Sollwert_TRL_HZ");
+  temp("sensor.dhw", dhw, "calculations.ID_WEB_Temperatur_TBW");
+  temp("number.dhw_target", 43, "parameters.ID_Soll_BWS_akt");
+  temp("sensor.heating_flow", hc, "calculations.ID_WEB_Temperatur_TFB1");
+  temp("sensor.room", 21.7, "none");
+  ["VD1out", "VBOout", "AVout", "ZUPout", "HUPout", "BUPout"].forEach((key, i) =>
+    add(`binary_sensor.${key.toLowerCase()}`, on[i] ? "on" : "off", { Luxtronik_Key: `0000 calculations.ID_WEB_${key}` }));
+  const hass = { states, locale: { language: de ? "de" : "en", number_format: "language" }, themes: { darkMode: q.has("dark") },
+    formatEntityState: (s) => words[s.state] ?? s.state };
+  document.body.classList.toggle("dark", q.has("dark"));
+  document.body.classList.toggle("bare", q.has("bare"));
+  document.querySelector("nav").innerHTML = Object.keys(scenarios).map((s) => `<a href="?scenario=${s}">${s}</a>`).join(" · ");
+  const card = document.createElement("isometric-heatpump-card");
+  card.style.width = `${q.get("width") ?? 500}px`;
+  card.setConfig({ buffer: q.get("buffer") ?? "series", entities: { power: "sensor.power", heating_flow: "sensor.heating_flow", room: "sensor.room" } });
+  card.hass = hass;
+  card.addEventListener("hass-more-info", (e) => console.log("more-info", e.detail.entityId));
+  document.querySelector("main").append(card);
+</script>
+</html>

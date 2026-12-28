@@ -1,0 +1,16 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-28
+
+### Added
+
+- Isometric scene of an air/water heat pump's hydraulic scheme: outdoor unit, indoor unit with pump
+  and heating rod, diverter valve, buffer tank, underfloor heating circuit and hot water tank.
+- Live flows for heating, hot water, defrost, cooling and pump-only circulation.
+- Buffer tank in series (in the heating return) or in parallel (as a separator).
+- Automatic discovery of the entities of the Luxtronik integration (`luxtronik2`).
+- Visual editor, light and dark theme, English and German.
