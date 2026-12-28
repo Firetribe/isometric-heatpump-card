@@ -44,7 +44,7 @@ entities:
 | Option | Default | Description |
 |--------|---------|-------------|
 | `title` | – | Card title |
-| `buffer` | `series` | `series`: buffer tank in the heating return. `parallel`: buffer tank as a separator between heat pump and heating circuit |
+| `buffer` | `parallel` | `parallel`: buffer tank as a separator between heat pump and heating circuit. `series`: buffer tank in the heating return |
 | `animate` | `true` | `false` stops the pulses and the fan |
 | `names` | – | Own label names: `unit`, `flow`, `return`, `buffer`, `heating`, `dhw` |
 | `entities` | – | See below |

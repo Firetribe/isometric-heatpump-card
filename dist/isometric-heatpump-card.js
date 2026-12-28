@@ -5,7 +5,7 @@
  * Visual language inspired by the Home Flow Card (https://github.com/flixlix/flixlix-cards, MIT).
  * Icons: Material Design Icons (https://pictogrammers.com, Apache 2.0).
  */
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 const TAG = "isometric-heatpump-card";
 
 /* ------------------------------------------------------------------ entities */
@@ -469,7 +469,7 @@ class IsometricHeatpumpCard extends HTMLElement {
   }
 
   setConfig(config) {
-    const mode = config.buffer ?? "series";
+    const mode = config.buffer ?? "parallel";
     if (!["series", "parallel"].includes(mode)) {
       throw new Error(`buffer: "${mode}" is not one of series, parallel`);
     }
@@ -681,7 +681,7 @@ class IsometricHeatpumpCard extends HTMLElement {
   }
 
   static getStubConfig() {
-    return { buffer: "series" };
+    return { buffer: "parallel" };
   }
 
   static getConfigForm() {
@@ -694,7 +694,7 @@ class IsometricHeatpumpCard extends HTMLElement {
     return {
       schema: [
         { name: "title", selector: { text: {} } },
-        { name: "buffer", selector: { select: { mode: "dropdown", options: ["series", "parallel"].map((value) => ({ value, label: t[value] })) } } },
+        { name: "buffer", selector: { select: { mode: "dropdown", options: ["parallel", "series"].map((value) => ({ value, label: t[value] })) } } },
         { name: "animate", default: true, selector: { boolean: {} } },
         { name: "entities", type: "expandable", icon: "mdi:heat-pump-outline", schema: Object.keys(ENTITIES).map(entity) },
       ],
