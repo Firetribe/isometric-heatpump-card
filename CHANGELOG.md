@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-28
+
+### Added
+
+- Panel view: the card fits the screen's height instead of growing with its width.
+- `details`: further values beside or below the scene, such as efficiency, heat produced, operating hours
+  and pressures. Found automatically with the Luxtronik integration, or your own list of entities.
+  Shown by default in a panel view only.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

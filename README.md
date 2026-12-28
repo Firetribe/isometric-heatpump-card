@@ -47,8 +47,35 @@ entities:
 | `buffer` | `parallel` | `parallel`: buffer tank as a separator between heat pump and heating circuit. `series`: buffer tank in the heating return |
 | `animate` | `true` | `false` stops the pulses and the fan |
 | `low_power` | `false` | `true` draws about 12 frames a second instead of every one, for older tablets and wall displays |
+| `details` | in a panel view | Further values beside or below the scene: `true`, `false` or a list, see below |
 | `names` | – | Own label names: `unit`, `flow`, `return`, `buffer`, `heating`, `dhw` |
 | `entities` | – | See below |
+
+### Panel view and further values
+
+In a view of type *Panel (single card)* the card fills the screen without scrolling. Beside the scene,
+or below it on an upright screen, it lists what the Luxtronik integration offers: efficiency, heat
+produced, operation and further readings. On a phone the list follows below the scene.
+
+![Panel view](https://raw.githubusercontent.com/Firetribe/isometric-heatpump-card/main/assets/panel.png)
+
+`details: true` shows the values in every view, `details: false` nowhere. With a list you choose them
+yourself; `auto` stands for the values found automatically:
+
+```yaml
+type: custom:isometric-heatpump-card
+entities:
+  power: sensor.heat_pump_power
+details:
+  - title: Today
+    entities:
+      - sensor.heat_pump_energy_today
+      - entity: sensor.compressor_starts_today
+        name: Starts
+  - auto
+```
+
+### Entities
 
 Every entity can be set by hand, for other heat pumps too. An empty value (`""`) hides an entity
 that was found automatically.

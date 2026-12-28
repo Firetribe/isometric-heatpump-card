@@ -5,7 +5,7 @@
 <title>Isometric Heat Pump Card – demo</title>
 <!--
   Development page without Home Assistant. Serve the repository (python3 -m http.server) and open /demo/.
-  Parameters: scenario=heating|hot_water|defrost|circulation|idle, buffer=parallel|series, low, dark, lang=de, width=500, bare
+  Parameters: scenario=heating|hot_water|defrost|circulation|idle, buffer=parallel|series, low, dark, lang=de, panel, details, width=500, bare
 -->
 <style>
   body { margin: 0; padding: 16px; font-family: Roboto, "Helvetica Neue", Arial, sans-serif; background: #f0f1f3;
@@ -18,8 +18,9 @@
 <script type="module">
   // stands in for Home Assistant's own card element
   customElements.define("ha-card", class extends HTMLElement {
-    connectedCallback() {
-      this.style.cssText = "display:block;background:var(--card-background-color);border-radius:12px;border:1px solid rgba(128,128,128,.25)";
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML = `<style>:host { display: block; background: var(--card-background-color); border-radius: 12px; border: 1px solid rgba(128,128,128,.25); }</style><slot></slot>`;
     }
   });
   import "../dist/isometric-heatpump-card.js";
@@ -54,14 +55,38 @@
   temp("sensor.room", 21.7, "none");
   ["VD1out", "VBOout", "AVout", "ZUPout", "HUPout", "BUPout"].forEach((key, i) =>
     add(`binary_sensor.${key.toLowerCase()}`, on[i] ? "on" : "off", { Luxtronik_Key: `0000 calculations.ID_WEB_${key}` }));
-  const hass = { states, locale: { language: de ? "de" : "en", number_format: "language" }, themes: { darkMode: q.has("dark") },
-    formatEntityState: (s) => words[s.state] ?? s.state };
+  const more = (id, state, unit, key, translation_key) => {
+    add(id, state, { unit_of_measurement: unit, Luxtronik_Key: `0000 ${key}` });
+    if (translation_key) entities[id] = { translation_key };
+  };
+  const entities = {};
+  more("sensor.cop_30d", 3.96, undefined, "parameters.HEAT_ENERGY_INPUT", "cop_30d");
+  more("sensor.scop", 4.05, undefined, "parameters.HEAT_ENERGY_INPUT", "scop");
+  more("sensor.scop_heating", 4.14, undefined, "parameters.HEAT_ENERGY_INPUT", "scop_heating");
+  more("sensor.scop_dhw", 3.61, undefined, "parameters.DHW_ENERGY_INPUT", "scop_dhw");
+  more("sensor.heat_heating", 24233.8, "kWh", "calculations.ID_WEB_WMZ_Heizung");
+  more("sensor.heat_dhw", 3795, "kWh", "calculations.ID_WEB_WMZ_Brauchwasser");
+  more("sensor.status_time", 18756, "s", "calculations.ID_WEB_HauptMenuStatus_Zeit");
+  more("sensor.compressor_hours", 4985.23, "h", "calculations.ID_WEB_Zaehler_BetrZeitVD1");
+  more("sensor.compressor_starts", 6134, "∑", "calculations.ID_WEB_Zaehler_BetrZeitImpVD1");
+  more("sensor.rod_hours", 97.35, "h", "calculations.ID_WEB_Zaehler_BetrZeitZWE1");
+  more("sensor.outdoor_average", 6.8, "°C", "calculations.ID_WEB_Mitteltemperatur");
+  more("sensor.heat_source", 9.4, "°C", "calculations.ID_WEB_Temperatur_TWE");
+  more("sensor.hot_gas", 62.1, "°C", "calculations.ID_WEB_Temperatur_THG");
+  more("sensor.high_pressure", 21.4, "bar", "calculations.ID_WEB_LIN_HD");
+  more("sensor.low_pressure", 6.1, "bar", "calculations.ID_WEB_LIN_ND");
+  const panel = q.has("panel");
+  if (panel) document.body.style.cssText = "padding:56px 0 0";
+  const today = [{ title: de ? "Heute" : "Today", entities: ["sensor.power", { entity: "sensor.gone", name: "Gone" }] }, "auto"];
+  const hass = { states, entities, locale: { language: de ? "de" : "en", number_format: "language" }, themes: { darkMode: q.has("dark") },
+    formatEntityState: (s) => words[s.state] ?? `${s.state} ${s.attributes.unit_of_measurement ?? ""}`.trim() };
   document.body.classList.toggle("dark", q.has("dark"));
   document.body.classList.toggle("bare", q.has("bare"));
   document.querySelector("nav").innerHTML = Object.keys(scenarios).map((s) => `<a href="?scenario=${s}">${s}</a>`).join(" · ");
   const card = document.createElement("isometric-heatpump-card");
-  card.style.width = `${q.get("width") ?? 500}px`;
-  card.setConfig({ buffer: q.get("buffer") ?? "parallel", low_power: q.has("low"), entities: { power: "sensor.power", heating_flow: "sensor.heating_flow", room: "sensor.room" } });
+  if (panel) card.layout = "panel";
+  else card.style.width = `${q.get("width") ?? 500}px`;
+  card.setConfig({ buffer: q.get("buffer") ?? "parallel", low_power: q.has("low"), ...(q.has("details") && { details: today }), entities: { power: "sensor.power", heating_flow: "sensor.heating_flow", room: "sensor.room" } });
   card.hass = hass;
   card.addEventListener("hass-more-info", (e) => console.log("more-info", e.detail.entityId));
   document.querySelector("main").append(card);

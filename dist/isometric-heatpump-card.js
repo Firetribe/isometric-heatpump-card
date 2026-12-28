@@ -5,7 +5,7 @@
  * Visual language inspired by the Home Flow Card (https://github.com/flixlix/flixlix-cards, MIT).
  * Icons: Material Design Icons (https://pictogrammers.com, Apache 2.0).
  */
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 const TAG = "isometric-heatpump-card";
 
 /* ------------------------------------------------------------------ entities */
@@ -36,12 +36,52 @@ const ENTITIES = {
   dhw_rod: { domains: ["binary_sensor", "switch"] },
 };
 
+/**
+ * Further values, shown beside the scene in a panel view. `key` is the integration's translation
+ * key, for sensors that share their Luxtronik key with others.
+ */
+const DETAILS = {
+  efficiency: {
+    cop_30d: { key: "cop_30d", digits: 2 },
+    scop: { key: "scop", digits: 2 },
+    scop_heating: { key: "scop_heating", digits: 2 },
+    scop_dhw: { key: "scop_dhw", digits: 2 },
+  },
+  heat: {
+    heat_heating: { lux: "calculations.ID_WEB_WMZ_Heizung", digits: 0 },
+    heat_dhw: { lux: "calculations.ID_WEB_WMZ_Brauchwasser", digits: 0 },
+  },
+  operation: {
+    status_time: { lux: "calculations.ID_WEB_HauptMenuStatus_Zeit", duration: true },
+    compressor_hours: { lux: "calculations.ID_WEB_Zaehler_BetrZeitVD1", digits: 0 },
+    compressor_starts: { lux: "calculations.ID_WEB_Zaehler_BetrZeitImpVD1", digits: 0, unit: "" },
+    rod_hours: { lux: "calculations.ID_WEB_Zaehler_BetrZeitZWE1", digits: 0 },
+  },
+  readings: {
+    outdoor_average: { lux: "calculations.ID_WEB_Mitteltemperatur", digits: 1 },
+    heat_source: { lux: "calculations.ID_WEB_Temperatur_TWE", digits: 1 },
+    hot_gas: { lux: "calculations.ID_WEB_Temperatur_THG", digits: 1 },
+    high_pressure: { lux: "calculations.ID_WEB_LIN_HD", digits: 1 },
+    low_pressure: { lux: "calculations.ID_WEB_LIN_ND", digits: 1 },
+  },
+};
+const FINDABLE = { ...ENTITIES };
+for (const group of Object.values(DETAILS)) {
+  for (const [name, wanted] of Object.entries(group)) FINDABLE[name] = { domains: ["sensor"], ...wanted };
+}
+
 const TEXT = {
   en: {
+    details: {
+      efficiency: "Efficiency", cop_30d: "COP, 30 days", scop: "Seasonal COP", scop_heating: "Seasonal COP, heating", scop_dhw: "Seasonal COP, hot water",
+      heat: "Heat produced", heat_heating: "Heating", heat_dhw: "Hot water",
+      operation: "Operation", status_time: "In this state for", compressor_hours: "Compressor hours", compressor_starts: "Compressor starts", rod_hours: "Heating rod hours",
+      readings: "Readings", outdoor_average: "Outdoor, 24 h average", heat_source: "Heat source inlet", hot_gas: "Hot gas", high_pressure: "High pressure", low_pressure: "Low pressure",
+    },
     unit: "Heat pump", outdoor: "outdoor", room: "Room", flow: "Flow", return: "Return", buffer: "Buffer tank",
     heating: "Heating circuit", dhw: "Hot water", missing: "Entity not found",
     form: {
-      title: "Title", buffer: "Buffer tank connection", animate: "Animate the flow", low_power: "Fewer frames per second (older tablets)", entities: "Entities",
+      title: "Title", buffer: "Buffer tank connection", animate: "Animate the flow", details: "Further values (true, false or a list)", low_power: "Fewer frames per second (older tablets)", entities: "Entities",
       series: "In series, in the heating return", parallel: "In parallel, as a separator",
       power: "Electrical power", status: "Operating status", outdoor: "Outdoor temperature",
       flow: "Flow temperature", return: "Return temperature", buffer_target: "Buffer / return target",
@@ -53,10 +93,16 @@ const TEXT = {
     },
   },
   de: {
+    details: {
+      efficiency: "Effizienz", cop_30d: "Arbeitszahl 30 Tage", scop: "Jahresarbeitszahl", scop_heating: "JAZ Heizung", scop_dhw: "JAZ Warmwasser",
+      heat: "Erzeugte Wärme", heat_heating: "Heizung", heat_dhw: "Warmwasser",
+      operation: "Betrieb", status_time: "In diesem Zustand seit", compressor_hours: "Verdichterstunden", compressor_starts: "Verdichterstarts", rod_hours: "Heizstabstunden",
+      readings: "Messwerte", outdoor_average: "Außen, Mittel 24 h", heat_source: "Wärmequelle Eingang", hot_gas: "Heißgas", high_pressure: "Hochdruck", low_pressure: "Niederdruck",
+    },
     unit: "Wärmepumpe", outdoor: "außen", room: "Raum", flow: "Vorlauf", return: "Rücklauf", buffer: "Pufferspeicher",
     heating: "Heizkreis", dhw: "Warmwasser", missing: "Entität nicht gefunden",
     form: {
-      title: "Titel", buffer: "Anbindung des Pufferspeichers", animate: "Durchfluss animieren", low_power: "Weniger Bilder pro Sekunde (ältere Tablets)", entities: "Entitäten",
+      title: "Titel", buffer: "Anbindung des Pufferspeichers", animate: "Durchfluss animieren", details: "Weitere Werte (true, false oder eine Liste)", low_power: "Weniger Bilder pro Sekunde (ältere Tablets)", entities: "Entitäten",
       series: "In Reihe, im Heizungsrücklauf", parallel: "Parallel, als Trennspeicher",
       power: "Elektrische Leistung", status: "Betriebsstatus", outdoor: "Außentemperatur",
       flow: "Vorlauftemperatur", return: "Rücklauftemperatur", buffer_target: "Sollwert Puffer / Rücklauf",
@@ -513,6 +559,34 @@ const STYLE = `
   }
   ha-card { overflow: hidden; }
   .content { padding: 12px 16px 16px; }
+  .details { position: relative; z-index: 1; columns: 220px; column-gap: 32px; margin-top: 16px; }
+  .details:empty { display: none; }
+  .group { break-inside: avoid; padding-bottom: 16px; }
+  .group:last-child { padding-bottom: 0; }
+  .group h3 { margin: 0 0 4px; font-size: 14px; font-weight: 500; line-height: 20px; color: var(--secondary-text-color); }
+  .row { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; line-height: 20px; cursor: pointer; color: var(--primary-text-color); }
+  .row + .row { border-top: 1px solid var(--divider-color, rgba(128, 128, 128, 0.25)); }
+  .row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row span:last-child { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .row:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; border-radius: 4px; }
+  /* alone in a panel view: as large as the screen allows, the values beside the scene or below it */
+  @media (min-width: 601px) {
+    :host([panel]) ha-card {
+      box-sizing: border-box; display: flex; flex-direction: column; container: hp-card / size;
+      height: calc(100vh - var(--hp-top, 56px) - var(--safe-area-inset-bottom, 0px));
+      height: calc(100dvh - var(--hp-top, 56px) - var(--safe-area-inset-bottom, 0px));
+    }
+    :host([panel]) .content { flex: 1; min-height: 0; box-sizing: border-box; display: flex; gap: 24px; padding: 16px 24px; }
+    :host([panel]) .scene { flex: 1; min-width: 0; min-height: 0; container-type: size; display: grid; place-items: center; }
+    :host([panel]) .stage { width: min(100cqw, 100cqh * ${VIEW.width / VIEW.height}); }
+    :host([panel]) .details {
+      flex: 0 0 clamp(230px, 27%, 380px); margin: 0; overflow-y: auto; columns: auto; display: flex; flex-direction: column; justify-content: safe center;
+    }
+    @container hp-card (max-aspect-ratio: 1/1) {
+      :host([panel]) .content { flex-direction: column; }
+      :host([panel]) .details { flex: 0 1 auto; max-height: 42%; display: block; columns: 260px; }
+    }
+  }
   .stage { position: relative; --hp-hot-now: var(--hp-hot); --hp-cold-now: var(--hp-cold); }
   /* defrosting and cooling: the water leaves the heat pump colder than it comes back */
   .stage.reversed { --hp-hot-now: var(--hp-cold); --hp-cold-now: var(--hp-hot); }
@@ -601,6 +675,9 @@ class IsometricHeatpumpCard extends HTMLElement {
     if (unknown.length) {
       throw new Error(`Unknown entities: ${unknown.join(", ")}. Known: ${Object.keys(ENTITIES).join(", ")}`);
     }
+    if (![undefined, null, true, false].includes(config.details) && !Array.isArray(config.details)) {
+      throw new Error("details: must be true, false or a list");
+    }
     this._config = { ...config, buffer: mode, entities: config.entities ?? {} };
     this._found = {};
     this._searched = 0;
@@ -616,10 +693,24 @@ class IsometricHeatpumpCard extends HTMLElement {
     this._update();
   }
 
+  /** Set by Home Assistant: "panel" when the card is alone in a panel view. */
+  set layout(layout) {
+    this._layout = layout;
+    this.toggleAttribute("panel", layout === "panel");
+    if (this._built) {
+      this._place();
+      this._update();
+    }
+  }
+
+  get layout() {
+    return this._layout;
+  }
+
   /** Finds the Luxtronik entities that the config leaves out, once they are there. */
   _discover() {
-    const missing = Object.entries(ENTITIES).filter(
-      ([key, { lux }]) => lux && !(key in this._config.entities) && !this._hass.states[this._found[key]]
+    const missing = Object.entries(FINDABLE).filter(
+      ([key, { lux, key: translation }]) => (lux || translation) && !(key in this._config.entities) && !this._hass.states[this._found[key]]
     );
     // while Home Assistant starts, entities get their key later: look again, but not on every update
     if (!missing.length || Date.now() - (this._searched ?? 0) < 10000) return;
@@ -630,8 +721,10 @@ class IsometricHeatpumpCard extends HTMLElement {
       if (typeof lux !== "string") continue;
       const domain = stateObj.entity_id.split(".")[0];
       const name = lux.split(" ").pop();
+      const translation = this._hass.entities?.[stateObj.entity_id]?.translation_key;
       for (const [key, wanted] of missing) {
-        if (wanted.lux === name && wanted.domains.includes(domain)) this._found[key] ??= stateObj.entity_id;
+        const same = wanted.key ? wanted.key === translation : wanted.lux === name;
+        if (same && wanted.domains.includes(domain)) this._found[key] ??= stateObj.entity_id;
       }
     }
   }
@@ -664,24 +757,25 @@ class IsometricHeatpumpCard extends HTMLElement {
       })
       .join("");
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
-      <ha-card><div class="content"><div class="stage">
+      <ha-card><div class="content"><div class="scene"><div class="stage">
         <svg viewBox="${VIEW_BOX}" aria-hidden="true">${sceneSvg(this._config.buffer)}</svg>
         <div class="layer moving" aria-hidden="true"><svg viewBox="${VIEW_BOX}">${pulsesSvg()}</svg></div>
         <div class="layer" aria-hidden="true">${fanHtml()}<svg viewBox="${VIEW_BOX}">${leaders}</svg></div>
         <div class="labels">${labels}</div>
-      </div></div></ha-card>`;
+      </div></div><div class="details"></div></div></ha-card>`;
     if (this._config.title) this.shadowRoot.querySelector("ha-card").header = this._config.title;
     const stage = this.shadowRoot.querySelector(".stage");
     const open = (event) => {
-      const target = event.target.closest?.(".label");
-      const id = target && this._labelEntity?.[target.dataset.label];
+      const target = event.target.closest?.(".label, .row");
+      const id = target && (target.dataset.entity ?? this._labelEntity?.[target.dataset.label]);
       if (id) {
         event.preventDefault();
         this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: id }, bubbles: true, composed: true }));
       }
     };
-    stage.addEventListener("click", open);
-    stage.addEventListener("keydown", (event) => {
+    const content = this.shadowRoot.querySelector(".content");
+    content.addEventListener("click", open);
+    content.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") open(event);
     });
     this._resize?.disconnect();
@@ -689,21 +783,33 @@ class IsometricHeatpumpCard extends HTMLElement {
     this._resize.observe(stage);
   }
 
+  /** In a panel view the card is as high as what the page's header leaves free. */
+  _place() {
+    if (this._layout !== "panel" || !this.isConnected) return;
+    const top = Math.max(0, Math.round(this.getBoundingClientRect().top + window.scrollY));
+    this.style.setProperty("--hp-top", `${top}px`);
+  }
+
   /** Labels grow with the scene, but stay readable on a narrow card and stop growing on a wide one. */
   _fit(width) {
     if (!width) return;
+    this._place();
     const scene = width / VIEW.width;
-    const unit = Math.min(Math.max(scene, 1.22), 1.9, scene * 1.3);
+    const unit = Math.min(Math.max(scene, 1.22), this._layout === "panel" ? 2.4 : 1.9, scene * 1.3);
     const stage = this.shadowRoot.querySelector(".stage");
     stage.style.setProperty("--u", `${unit}px`);
     stage.style.setProperty("--wire", unit / scene);
   }
 
   connectedCallback() {
+    this._onResize ??= () => this._place();
+    window.addEventListener("resize", this._onResize);
+    this._place();
     if (this._resize && this._built) this._resize.observe(this.shadowRoot.querySelector(".stage"));
   }
 
   disconnectedCallback() {
+    window.removeEventListener("resize", this._onResize);
     this._resize?.disconnect();
   }
 
@@ -760,7 +866,69 @@ class IsometricHeatpumpCard extends HTMLElement {
     };
   }
 
+  /** The values Luxtronik offers, as groups of rows; what the heat pump does not report is left out. */
+  _foundDetails() {
+    const t = textFor(this._hass).details;
+    return Object.entries(DETAILS)
+      .map(([group, wanted]) => ({
+        title: t[group],
+        rows: Object.entries(wanted).flatMap(([name, { digits, unit, duration }]) => {
+          const stateObj = this._hass.states[this._found[name]];
+          const value = usable(stateObj) ? Number.parseFloat(stateObj.state) : Number.NaN;
+          if (!Number.isFinite(value)) return [];
+          const minutes = Math.floor(value / 60);
+          const text = duration
+            ? `${minutes >= 60 ? `${Math.floor(minutes / 60)} h ` : ""}${minutes % 60} min`
+            : `${this._number(value, digits)} ${unit ?? stateObj.attributes.unit_of_measurement ?? ""}`.trim();
+          return [{ id: stateObj.entity_id, name: t[name], text }];
+        }),
+      }))
+      .filter(({ rows }) => rows.length);
+  }
+
+  _details() {
+    const wanted = this._config.details ?? this._layout === "panel";
+    if (!wanted) return [];
+    if (wanted === true) return this._foundDetails();
+    const row = (item) => {
+      const { entity: id, name } = typeof item === "string" ? { entity: item } : item ?? {};
+      const stateObj = this._hass.states[id];
+      return {
+        id,
+        name: name ?? stateObj?.attributes.friendly_name ?? id ?? "",
+        text: stateObj
+          ? this._hass.formatEntityState?.(stateObj) ?? `${stateObj.state} ${stateObj.attributes.unit_of_measurement ?? ""}`.trim()
+          : textFor(this._hass).missing,
+        missing: !stateObj,
+      };
+    };
+    const groups = [];
+    let loose; // entities listed without a group of their own
+    for (const item of wanted) {
+      if (item === "auto") groups.push(...this._foundDetails());
+      else if (item?.entities) groups.push({ title: item.title, rows: item.entities.map(row) });
+      else {
+        if (!loose) groups.push((loose = { rows: [] }));
+        loose.rows.push(row(item));
+        continue;
+      }
+      loose = undefined;
+    }
+    return groups;
+  }
+
+  _updateDetails() {
+    const html = this._details()
+      .map(({ title, rows }) => `<div class="group">${title ? `<h3>${escapeHtml(title)}</h3>` : ""}${rows
+        .map(({ id, name, text, missing }) => `<div class="row" role="button" tabindex="0" data-entity="${escapeHtml(id ?? "")}"><span>${escapeHtml(name)}</span><span class="${missing ? "missing" : ""}">${escapeHtml(text)}</span></div>`)
+        .join("")}</div>`)
+      .join("");
+    const node = this.shadowRoot.querySelector(".details");
+    if (node._html !== html) node.innerHTML = node._html = html;
+  }
+
   _update() {
+    this._updateDetails();
     const root = this.shadowRoot;
     this.toggleAttribute("dark", Boolean(this._hass.themes?.darkMode));
     const flows = flowsOf((key) => this._read(key), this._config.buffer);
@@ -824,6 +992,7 @@ class IsometricHeatpumpCard extends HTMLElement {
         { name: "buffer", selector: { select: { mode: "dropdown", options: ["parallel", "series"].map((value) => ({ value, label: t[value] })) } } },
         { name: "animate", default: true, selector: { boolean: {} } },
         { name: "low_power", default: false, selector: { boolean: {} } },
+        { name: "details", selector: { object: {} } },
         { name: "entities", type: "expandable", icon: "mdi:heat-pump-outline", schema: Object.keys(ENTITIES).map(entity) },
       ],
       computeLabel: (schema) => {
